@@ -32,7 +32,7 @@ class TrimImportLogs extends Command
 
             $this->signature,
             $this->description,
-            'trimImportLogsHandler',
+            'TrimImportLogsHandler',
             'handleTrimImportLogs',
             $interval
 

@@ -7,6 +7,7 @@ use App\Models\Interval;
 use App\Models\NotificationStatus;
 use App\Models\Status;
 use App\Services\Crons\CronService;
+use App\Services\Crons\Handlers\TrimCronLogsHandler;
 use Database\Seeders\IntervalSeeder;
 use Database\Seeders\NotificationStatusSeeder;
 use Database\Seeders\StatusSeeder;
@@ -262,6 +263,109 @@ class CronServiceTest extends TestCase
         $this->assertGreaterThanOrEqual(
             0,
             $cronLog->run_time
+        );
+    }
+
+    public function test_it_logs_a_failed_cron_when_the_handler_name_is_wrongly_cased()
+    {
+        // Resolves on macOS, but not on the case-sensitive server.
+        CronService::runAndLogCron(
+
+            'app:trim-cron-logs',
+
+            'remove old cron logs',
+
+            'trimCronLogsHandler',
+
+            'handleTrimCronLogs',
+
+            'Weekly'
+
+        );
+
+        $cronLog =
+            CronLog::sole();
+
+        $this->assertEquals(
+            Status::getStatusId('failed'),
+            $cronLog->status_id
+        );
+
+        $this->assertStringContainsString(
+            'Cron handler [trimCronLogsHandler] does not match the class name [TrimCronLogsHandler]',
+            $cronLog->cron_fail_details
+        );
+    }
+
+    public function test_it_logs_a_failed_cron_when_the_handler_does_not_exist()
+    {
+        CronService::runAndLogCron(
+
+            'app:trim-cron-logs',
+
+            'remove old cron logs',
+
+            'MissingHandler',
+
+            'handle',
+
+            'Weekly'
+
+        );
+
+        $cronLog =
+            CronLog::sole();
+
+        $this->assertEquals(
+            Status::getStatusId('failed'),
+            $cronLog->status_id
+        );
+
+        $this->assertStringStartsWith(
+            'Cron handler crashed: ',
+            $cronLog->cron_fail_details
+        );
+
+        $this->assertStringContainsString(
+            'MissingHandler',
+            $cronLog->cron_fail_details
+        );
+    }
+
+    public function test_it_logs_a_failed_cron_when_the_handler_throws()
+    {
+        $this->mock(
+            TrimCronLogsHandler::class,
+            fn ($mock) => $mock
+                ->shouldReceive('handleTrimCronLogs')
+                ->andThrow(new \RuntimeException('Boom'))
+        );
+
+        CronService::runAndLogCron(
+
+            'app:trim-cron-logs',
+
+            'remove old cron logs',
+
+            'TrimCronLogsHandler',
+
+            'handleTrimCronLogs',
+
+            'Weekly'
+
+        );
+
+        $cronLog =
+            CronLog::sole();
+
+        $this->assertEquals(
+            Status::getStatusId('failed'),
+            $cronLog->status_id
+        );
+
+        $this->assertEquals(
+            'Cron handler crashed: Boom',
+            $cronLog->cron_fail_details
         );
     }
 

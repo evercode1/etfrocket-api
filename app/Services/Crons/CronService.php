@@ -8,6 +8,7 @@ use App\Models\NotificationStatus;
 use App\Models\Status;
 use App\Services\Crons\Notifications\CronFailNotificationService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Log;
 
 class CronService
 {
@@ -48,26 +49,36 @@ class CronService
         |--------------------------------------------------------------------------
         | Invoke Handler Dynamically
         |--------------------------------------------------------------------------
+        |
+        | A handler that cannot be resolved or that throws still gets a failed
+        | CronLog, so the run shows up as failed (with the reason) instead of
+        | never having run.
+        |
         */
 
-        $class =
-            '\\App\\Services\\Crons\\Handlers\\'.
-            $handler_class_name;
+        try {
 
-        $handler =
-            app($class);
+            $handler_results =
 
-        /*
-        |--------------------------------------------------------------------------
-        | Dynamically Call Handler Method
-        |--------------------------------------------------------------------------
-        */
+                self::callHandler(
+                    $handler_class_name,
+                    $handler_method_name,
+                    $payload
+                );
+        } catch (\Throwable $e) {
 
-        $handler_results =
+            Log::error('Cron handler crashed', [
+                'cron' => $command_signature,
+                'handler' => $handler_class_name.'@'.$handler_method_name,
+                'message' => $e->getMessage(),
+                'exception' => $e,
+            ]);
 
-            $handler->$handler_method_name(
-                $payload
-            );
+            $handler_results = [
+                'success' => 0,
+                'cron_fail_details' => 'Cron handler crashed: '.$e->getMessage(),
+            ];
+        }
 
         $cron_failure_details =
             $handler_results['cron_fail_details'];
@@ -202,5 +213,51 @@ class CronService
             'notification_status_id' => $notification_status_id,
 
         ]);
+    }
+
+    /**
+     * Resolve App\Services\Crons\Handlers\{$handler_class_name} and call
+     * the method.
+     *
+     * The name must match the class name's case exactly. macOS resolves a
+     * wrongly cased name, but the optimized classmap and the case-sensitive
+     * filesystem on the server do not, so the mismatch is rejected here to
+     * fail the same way everywhere.
+     */
+    private static function callHandler(
+
+        string $handler_class_name,
+
+        string $handler_method_name,
+
+        array $payload
+
+    ): array {
+
+        $class =
+            'App\\Services\\Crons\\Handlers\\'.
+            $handler_class_name;
+
+        if (class_exists($class)) {
+
+            $declared_class =
+                (new \ReflectionClass($class))->getName();
+
+            if ($declared_class !== $class) {
+
+                throw new \RuntimeException(sprintf(
+                    'Cron handler [%s] does not match the class name [%s]; it will not autoload on a case-sensitive filesystem.',
+                    $handler_class_name,
+                    class_basename($declared_class)
+                ));
+            }
+        }
+
+        $handler =
+            app($class);
+
+        return $handler->$handler_method_name(
+            $payload
+        );
     }
 }
