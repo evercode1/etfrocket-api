@@ -108,6 +108,30 @@ HTML;
         $this->extract('CLIP');
     }
 
+    public function test_it_reports_the_vercel_bot_challenge(): void
+    {
+        Http::fake(['*' => Http::response(
+            '<!DOCTYPE html><html><head><title>Vercel Security Checkpoint</title></head></html>',
+            429,
+            ['x-vercel-mitigated' => 'challenge']
+        )]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Global X blocked the request with bot protection (HTTP 429, Vercel challenge).');
+
+        $this->extract('QYLD');
+    }
+
+    public function test_it_reports_a_plain_429_as_blocked(): void
+    {
+        Http::fake(['*' => Http::response('Too Many Requests', 429)]);
+
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Global X blocked the request with bot protection (HTTP 429).');
+
+        $this->extract('QYLD');
+    }
+
     public function test_it_throws_exception_when_page_cannot_be_retrieved(): void
     {
         Http::fake(['*' => Http::response('', 500)]);

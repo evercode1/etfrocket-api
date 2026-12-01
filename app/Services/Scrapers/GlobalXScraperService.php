@@ -51,6 +51,29 @@ class GlobalXScraperService
             ])
             ->get($url);
 
+        /*
+        |--------------------------------------------------------------------------
+        | Bot protection
+        |--------------------------------------------------------------------------
+        |
+        | Since Nov 2026 the site sits behind a Vercel security checkpoint that
+        | answers non-browser clients with a 429 and a JavaScript challenge
+        | page (header "x-vercel-mitigated: challenge"). Report that
+        | separately so Pipeline Health shows why the fetch failed.
+        |
+        */
+
+        $mitigation = $response->header('x-vercel-mitigated');
+
+        if ($mitigation !== '' || $response->status() === 429) {
+
+            throw new \RuntimeException(sprintf(
+                'Global X blocked the request with bot protection (HTTP %d%s).',
+                $response->status(),
+                $mitigation !== '' ? ', Vercel '.$mitigation : ''
+            ));
+        }
+
         if (! $response->successful()) {
 
             throw new \RuntimeException(
